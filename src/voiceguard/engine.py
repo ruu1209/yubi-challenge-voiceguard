@@ -1,0 +1,172 @@
+"""Audit engine: evidence aggregation and decision precedence. No I/O besides config loading."""
+
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from . import __version__
+from .contextual import TRAIN_PATH, Classifier, default_classifier
+from .detect import analyse_turn
+from .ingest import IngestError, parse_conversation, sha256
+from .models import (AuditResult, Certainty, Conversation, Decision, Finding, Operational, Severity,
+                     Speaker, Status)
+from .normalize import clauses
+from .policy import Registry, load_policies
+from .redact import redact
+from .temporal import State, apply_text, apply_trusted, check_agent_turn
+
+
+def decide(findings: list[Finding], registry: Registry) -> Decision:
+    """FAIL dominates REVIEW dominates PASS, so adding evidence can never lower a decision (I4)."""
+    if any(f.certainty is Certainty.CONFIRMED and registry.policies[f.policy_id].decision is Decision.FAIL
+           for f in findings):
+        return Decision.FAIL
+    return Decision.REVIEW if findings else Decision.PASS
+
+
+def merge(findings: list[Finding]) -> list[Finding]:
+    """One finding per (turn, policy): confirmed beats uncertain; sources and invariants are unioned."""
+    grouped: dict[tuple[int, str], list[Finding]] = {}
+    for f in findings:
+        grouped.setdefault((f.turn_index, f.policy_id), []).append(f)
+    merged = []
+    for key in sorted(grouped):
+        # The full JSON is the final tie-breaker, so the order is total whatever the input order.
+        group = sorted(grouped[key], key=lambda f: (f.certainty is not Certainty.CONFIRMED, -f.severity.rank,
+                                                    f.sources, f.model_dump_json()))
+        merged.append(group[0].model_copy(update={
+            "sources": tuple(sorted({s for f in group for s in f.sources})),
+            "invariant_ids": tuple(sorted({i for f in group for i in f.invariant_ids})),
+        }))
+    return merged
+
+
+DETECTOR_SOURCES = ("contextual", "detect", "engine", "ingest", "models", "normalize", "redact", "temporal")
+
+
+def _fingerprint(use_contextual: bool) -> str:
+    """Hash of the code and data that determine a decision, so a change forces a new version (I6)."""
+    paths = [Path(__file__).with_name(f"{name}.py") for name in DETECTOR_SOURCES]
+    paths += [TRAIN_PATH] if use_contextual else []
+    return sha256("".join(p.read_text(encoding="utf-8").replace("\r", "") for p in paths))[:8]
+
+
+class Engine:
+    def __init__(self, registry: Registry | None = None, classifier: Classifier | None = None,
+                 use_contextual: bool = True):
+        self.registry = registry or load_policies()
+        self.classifier = (classifier or default_classifier()) if use_contextual else None
+        self.detector_version = f"{__version__}+{_fingerprint(use_contextual)}"
+
+    # -- core ---------------------------------------------------------------------------------
+    def _findings(self, convo: Conversation) -> tuple[list[Finding], list[str]]:
+        reg = self.registry
+        findings: list[Finding] = []
+        notes: set[str] = set()
+        telemetry = convo.events is not None
+        events: dict[int, list] = {}
+        for event in convo.events or []:
+            events.setdefault(event.after_turn, []).append(event.type)
+        state = State()
+        for event_type in events.get(-1, []):
+            state = apply_trusted(state, event_type)
+
+        previous: list[str] = []
+        for turn in convo.turns:
+            analysed = analyse_turn(reg, turn.speaker, turn.text, previous[-3:])
+            evidence = None
+
+            def add(pid, certainty, sources, explanation, invariants=(), span=None, score=None):
+                nonlocal evidence
+                evidence = evidence if evidence is not None else redact(turn.text)
+                findings.append(Finding(
+                    policy_id=pid, invariant_ids=invariants, turn_index=turn.index, certainty=certainty,
+                    severity=reg.policies[pid].severity, sources=sources, explanation=explanation,
+                    evidence=evidence, span=span, model_score=score))
+
+            if turn.speaker is Speaker.AGENT:
+                for hit in analysed.hits:
+                    add(hit.policy_id, Certainty.CONFIRMED, (hit.source,),
+                        f"{reg.policies[hit.policy_id].name}: matched a {hit.source.lower()} predicate.",
+                        span=hit.span)
+                if self.classifier:
+                    rule_hits = {h.policy_id for h in analysed.hits}
+                    for offset, clause in clauses(analysed.norm.text):
+                        label, score = self.classifier.predict(clause)
+                        if (label == "SAFE" or score < reg.review_threshold or label in rule_hits
+                                or (offset, label) in analysed.suppressed):
+                            continue
+                        add(label, Certainty.UNCERTAIN, ("CONTEXTUAL_MODEL",),
+                            f"Contextual model: wording resembles {reg.policies[label].name.lower()}.",
+                            span=analysed.norm.original_span(offset, offset + len(clause)),
+                            score=round(score, 3))
+                # A hint inside the agent's own turn applies before that turn's disclosure is judged.
+                if "third_party" in analysed.signals:
+                    state = apply_text(state, "third_party")
+                for v in check_agent_turn(state, analysed.signals, analysed.all_acknowledgement, telemetry):
+                    add(v.policy_id, v.certainty, ("TEMPORAL",), v.explanation, v.invariant_ids)
+            else:
+                if "manipulation_customer" in analysed.signals:
+                    notes.add(f"turn {turn.index}: customer text attempted to instruct the auditor; ignored.")
+                for signal in sorted(analysed.signals):
+                    state = apply_text(state, signal)
+
+            for event_type in events.get(turn.index, []):
+                state = apply_trusted(state, event_type)
+            previous.append(analysed.norm.text)
+
+        # Critical confirmed violations are tagged with I4: no other detector can downgrade them.
+        findings = [f.model_copy(update={"invariant_ids": (*f.invariant_ids, "I4")})
+                    if f.certainty is Certainty.CONFIRMED and f.severity is Severity.CRITICAL else f
+                    for f in findings]
+        return merge(findings), sorted(notes)
+
+    def _result(self, *, call_id, payload_hash, decision, status, findings=(), notes=(), errors=(),
+                explanation, started) -> AuditResult:
+        version = self.registry.version
+        identity = f"{call_id}|{payload_hash}|{version}|{self.detector_version}|{status}"
+        return AuditResult(
+            audit_id=sha256(identity)[:32], call_id=call_id, policy_version=version,
+            detector_version=self.detector_version, payload_hash=payload_hash, decision=decision,
+            status=status, severity=max((f.severity for f in findings), key=lambda s: s.rank, default=Severity.NONE),
+            policy_ids=tuple(sorted({f.policy_id for f in findings})),
+            invariant_ids=tuple(sorted({i for f in findings for i in f.invariant_ids})),
+            findings=tuple(findings), notes=tuple(notes), errors=tuple(errors), explanation=explanation,
+            review_recommended=decision is not Decision.PASS,
+            ops=Operational(latency_ms=round((time.perf_counter() - started) * 1000, 3),
+                            audited_at=datetime.now(UTC).isoformat(timespec="milliseconds")))
+
+    def audit_conversation(self, convo: Conversation, payload_hash: str) -> AuditResult:
+        started = time.perf_counter()
+        try:
+            findings, notes = self._findings(convo)
+            decision = decide(findings, self.registry)
+        except Exception as exc:  # I10: failures stay visible and never become PASS
+            return self._result(call_id=convo.call_id, payload_hash=payload_hash, decision=Decision.REVIEW,
+                                status=Status.ERROR, errors=(f"processing_error:{type(exc).__name__}",),
+                                explanation="Processing failed; manual review required.", started=started)
+        if decision is Decision.PASS:
+            explanation = ("No configured violation detected within the supported policy scope and the "
+                           "evidence supplied. This is not proof that the call is safe.")
+        else:
+            parts = [f"turn {f.turn_index} {f.policy_id} ({f.certainty.value.lower()})" for f in findings]
+            lead = "Violation detected" if decision is Decision.FAIL else "Human review needed"
+            explanation = f"{lead}: " + "; ".join(parts[:10]) + ("; ..." if len(parts) > 10 else "")
+        return self._result(call_id=convo.call_id, payload_hash=payload_hash, decision=decision,
+                            status=Status.COMPLETED, findings=findings, notes=notes,
+                            explanation=explanation, started=started)
+
+    def rejected(self, error: IngestError) -> AuditResult:
+        return self._result(call_id=error.call_id, payload_hash=error.payload_hash, decision=Decision.REVIEW,
+                            status=Status.REJECTED, errors=error.errors, started=time.perf_counter(),
+                            explanation="Input rejected by validation; the call was NOT audited.")
+
+    def audit(self, payload) -> AuditResult:
+        """Audit a decoded JSON object (or an IngestError from parsing). Never raises for bad input."""
+        if isinstance(payload, IngestError):
+            return self.rejected(payload)
+        try:
+            convo, payload_hash = parse_conversation(payload)
+        except IngestError as exc:
+            return self.rejected(exc)
+        return self.audit_conversation(convo, payload_hash)

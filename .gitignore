@@ -15,6 +15,9 @@ htmlcov/
 *.db-shm
 out/
 data/generated/
-graphify-out/cache/
 .claude/
 .streamlit/secrets.toml
+graphify-out/*
+!graphify-out/graph.json
+!graphify-out/graph.html
+!graphify-out/GRAPH_REPORT.md

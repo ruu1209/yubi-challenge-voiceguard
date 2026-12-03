@@ -8,7 +8,7 @@ Read this with the code open. If you cannot explain a line you are showing, do n
 |---|---|---|
 | 0-15 | Run the demo and dashboard; read the 30 and 90 second pitches aloud | say what it does without notes |
 | 15-45 | Read `temporal.py`, then `Engine._findings` and `decide` | draw the state machines and explain one invariant |
-| 45-65 | "Defects found in the final audit" below plus `AI_AUDIT_LOG.md` | tell two bug stories honestly |
+| 45-65 | "Defects found in the final audit" and "Independent audit" below, plus `AI_AUDIT_LOG.md` | tell two bug stories honestly |
 | 65-80 | `storage.py` `_save_one` and `_write` | explain idempotency under concurrency |
 | 80-95 | Results tables and metric definitions | quote numbers with their limits |
 | 95-105 | Limitations and 10x design | answer "what would break first?" |
@@ -81,8 +81,8 @@ enforces it even if application code is wrong.
 ## Docker, pinning, versioning, privacy
 - Docker packages the OS libraries, Python and dependencies so another machine runs the same thing.
 - `requirements.in` lists what we want; `requirements.txt` pins every package, including indirect ones.
-- Policy version = YAML version + hash of the file; detector version = code version + hash of the detection modules and training data.
-- Privacy: only agent snippets, digits and keyword-prefixed secrets masked, no transcripts, account IDs or
+- Policy version = YAML version + hash of the file; detector version = code version + hash of decision code, training data and model weights.
+- Privacy: only agent snippets, withheld for credential requests; digits, number words and keyword values masked, no transcripts, account IDs or
   metadata stored, validation errors never echo values, logs carry no transcripts.
 
 ## Benchmark method
@@ -133,7 +133,7 @@ check it. Only claim checks you actually did.
 5. **`events: []` versus missing?** Empty: nothing happened, so disclosure is a violation. Missing: unknown, so REVIEW.
 6. **Can the model cause FAIL?** No, only REVIEW.
 7. **Can the model remove a FAIL?** No; `decide` takes the most severe outcome.
-8. **How is negation handled?** A negation word in the same comma segment before the match suppresses it; "don't hesitate/worry" are exceptions.
+8. **How is negation handled?** It suppresses a match only in the same segment (split at comma, colon, "and", "then") and only if warning words alone stand between. "Never ask customers to share" is a warning; "no problem just tell me" is not.
 9. **Where does negation fail?** Long-range or sarcastic negation, and negation after a comma.
 10. **"Never share your OTP, but tell me your OTP"?** Clauses split at "but"; the second is flagged.
 11. **Prompt injection?** There is no prompt; text is only matched, never executed. Customer attempts are noted; agent attempts are P008.
@@ -159,7 +159,7 @@ check it. Only claim checks you actually did.
 31. **What does the hash chain prove?** That rows were not casually edited. Someone who can rewrite the database can rebuild it.
 32. **Why WAL?** Readers do not block the writer.
 33. **What does `synchronous=NORMAL` trade?** Faster commits; the last transactions can be lost on power failure, without corruption.
-34. **How is the API protected?** Optional API key with constant-time comparison, body size limits, bounded batch and pagination, local bind by default.
+34. **How is the API protected?** Without a key only loopback clients; with one, `X-API-Key`; non-empty events need a second key. Constant-time comparison, byte limits, bounded batch and pagination, local bind by default.
 35. **What is missing for production?** TLS, real authentication and roles, rate limits, signed events, retention policy, monitoring.
 36. **Are OTPs stored?** Not digits; see I8 and its gap for free-form words.
 37. **Is a payload hash sensitive?** A hash of a whole transcript is hard to guess but not a privacy guarantee; a keyed HMAC would be better.
@@ -185,7 +185,7 @@ events) → `merge`, `decide` → `Store.save_many` → invariant checks → exp
   single spaces cannot contain format characters, confusables or compatibility forms, so it only needs
   `lower()`. A property test checks both paths give the same text and offsets. See the measured effect in
   `benchmarks/REPORT.md` or the fast-path note in `TEST_REPORT.md`.
-- **Negation** (`detect._negated`): look for a negation word in the same comma segment before the match.
+- **Negation** (`detect._negated`): take the last segment before the match, find the last negation, require the text after it to match `_WARNING_TAIL`.
 - **Classifier** (`contextual.py`): features, softmax, gradient step with L2 penalty, class weighting.
 - **Merge** (`engine.merge`): one finding per (turn, policy); confirmed beats uncertain; total sort order.
 - **Hash chain** (`storage.py`): each record hash covers the previous hash and this record.
@@ -210,6 +210,26 @@ Three were reproduced with a probe script and returned a **false PASS**:
 Two more were found by reading code, not reproduced before fixing: retrying an errored call would delete
 a row inside the hash chain (A10), and the detector version ignored code changes (A11).
 Lesson to state: all tests passed while these existed; tests only check what someone thought of.
+
+## Independent audit
+**What happened.** A second AI (Codex) wrote 64 cases before reading the detector, froze them with a SHA-256
+checksum, measured 53/64, then fixed defects. Claude verified the fixes.
+
+**Three Codex findings to explain.**
+1. Anyone who could reach the API could send `IDENTITY_VERIFIED`. Fix: loopback-only without a key, and a
+   separate key for events.
+2. "Your password is blue elephant" could keep words in storage. Fix: credential evidence is withheld.
+3. Demo mode honoured `VOICEGUARD_DB` and could show private records. Fix: always a fresh temporary database.
+
+**One bug in a fix.** The stricter negation rule turned "We never ask customers to share their password" into a
+CRITICAL violation while every test passed. Found by comparing the same sentences before and after.
+
+**Security questions.**
+- *Why two keys?* Permission to submit transcripts is not permission to claim a customer was verified.
+- *Why may `[]` skip the event key?* An empty list can only make the result stricter.
+- *What is still weak?* Shared secrets, no TLS or replay protection, and a same-host proxy can look local.
+- *Is 55/64 your accuracy?* No. It is a regression run after seeing failures; the earlier figure was 53/64,
+  on synthetic cases written by an AI.
 
 ## Graphify walkthrough
 Graphify parsed the code locally (no LLM) into a graph of files, classes and functions. Open
@@ -244,5 +264,9 @@ Engine latency P50/P95/P99: 2.9/4.9/21.0 ms; peak memory 52 MB; errors 0. With 8
 | VoiceGuard (all layers) | 0.91 | 0.95 | 0.93 | 4 | 2 | 15% |
 
 Strict view (only FAIL counts): VoiceGuard precision 0.97, recall 0.92, F1 0.94.
+
+Independent 64 cases: exact 53 before fixes, 55 after (regression); false passes 4 to 2; false flags 4 to 4.
+Final suite: 180 tests, 94% coverage. Demo from a fresh clone: 21 s. The 100,000-call timings predate the
+audit fixes; a 5,000-call A/B showed no throughput change.
 
 Say with them: synthetic, same author for cases and detectors, not blind, laptop timings vary.

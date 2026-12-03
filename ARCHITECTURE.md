@@ -37,7 +37,7 @@ sequenceDiagram
   end
   E-->>C: AuditResult (deterministic fields + ops)
   C->>S: save (BEGIN IMMEDIATE, unique idempotency key)
-  S-->>C: STORED / DUPLICATE / CONFLICT / REJECTED / ERROR
+  S-->>C: STORED / DUPLICATE / CONFLICT / REJECTED / ERROR / ERROR
 ```
 
 ## Modules (`src/voiceguard/`)
@@ -98,7 +98,7 @@ raise a decision.
 | I5 | Malformed or missing safety data never yields PASS | code + DB check | `events` omitted with a disclosure | `test_i5_i10_...` |
 | I6 | Same payload and versions give the same decision | code only | n/a | `test_i6_...` |
 | I7 | One record per idempotency key under concurrency | DB unique constraint | 64 parallel saves | `test_concurrent_duplicates_...` |
-| I8 | Evidence holds no digits and no keyword-prefixed secret values | redaction rules | "my password: hunter2" | `test_i8_...`, `test_no_secret_...` |
+| I8 | Evidence holds no digits and no keyword-prefixed secret values; credential-request evidence is withheld | redaction rules | "my password: hunter2" | `test_i8_...`, `test_no_secret_...` |
 | I9 | Customer text creates no trusted event | code only | "I am verified" | `test_i9_...` |
 | I10 | Failures are recorded and never counted as successful | code + DB check | exception inside detection | `test_processing_failure_is_visible` |
 
@@ -107,15 +107,25 @@ recognisable as a secret and can appear in an agent-turn snippet.
 
 ## Trust boundary
 
-`events` come from the caller's telephony/IVR/CRM layer and are believed. Whoever can call the API can
-assert them, so a deployment must authenticate that caller (API key here; signed events in production).
-Transcript text is data: it is never executed or interpreted as an instruction.
+`events` come from the caller's telephony/IVR/CRM layer and are believed, so who may assert them matters.
+
+| Entry point | Control |
+|---|---|
+| API, no `VOICEGUARD_API_KEY` | loopback clients only |
+| API, key set | `X-API-Key` on every route except `/health`, `/ready` |
+| API, non-empty `events` | additionally `X-VoiceGuard-Event-Key` (separate secret); `[]` needs none because it can only tighten |
+| Dashboard | event claims rejected, except in unmodified built-in samples |
+| CLI and library | trusted: the operator must authenticate the source |
+
+The keys are shared bearer secrets: no TLS, per-event signature, replay protection or roles. Transcript text is
+data: it is never executed or interpreted as an instruction.
 
 ## Idempotency and storage
 
 Key = `SHA-256(call_id | policy_version | detector_version)`. Same key and payload hash: DUPLICATE.
 Same key, different payload: CONFLICT (first writer wins, incident recorded, caller gets REVIEW).
-A change to policy, detection code or training data creates a new version and so a new record.
+A change to policy, decision code, training data or model weights creates a new version and so a new record.
+Chain verification also compares indexed columns and policy links with the stored result.
 Errored audits are recorded only as incidents, so rows are never deleted and a retry can succeed. `account_id` and `metadata`
 are never persisted. The payload hash and a per-record hash chain are stored; the chain is only
 tamper-evident against naive edits.

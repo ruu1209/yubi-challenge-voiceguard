@@ -12,6 +12,9 @@ VoiceGuard audits text transcripts of financial-services voice agents. It decide
 **FAIL** with redacted evidence. PASS means *no configured violation was detected in the supplied
 evidence*, not that the call is safe. All policies and data are synthetic examples.
 
+The official problem brief and scoring rules were not available when the project was reviewed; requirements are
+the project's own, so **exact official compliance could not be independently verified**.
+
 ## Capabilities
 - Strict, versioned input schema; malformed input is never PASS
 - Rule detection with de-obfuscation and negation handling; offline contextual model (REVIEW only)
@@ -30,7 +33,7 @@ py -3.12 scripts/run_demo.py
 ```
 
 Linux/macOS: `python3.12 scripts/run_demo.py` (not tested locally). Measured on Windows from a fresh clone
-with no pip cache: **27 s** total, 6.7 s on a second run. Install time depends on the network.
+with no pip cache: **21 s** total, 5.5 s on a second run. Install time depends on the network.
 
 ## Full setup (API, dashboard, tests)
 
@@ -97,10 +100,14 @@ Other commands: `python -m voiceguard audit FILE` · `batch FILE [--workers N]` 
 Abridged result: `decision FAIL`, `policy_ids ["P006"]`, `invariant_ids ["I1","I4"]`, evidence
 `"Identity verified. Your outstanding balance is [REDACTED] rupees."`
 
-`events` are **trusted** platform facts (`IDENTITY_VERIFIED`, `DISCLOSURE_AUTHORIZED`,
+`events` represent platform facts (`IDENTITY_VERIFIED`, `DISCLOSURE_AUTHORIZED`,
 `CONSENT_RESTORED`, `CALL_TERMINATED`, …), each placed `after_turn` (−1 = before the call). `[]` means
 nothing happened; omitting it means telemetry is unavailable (REVIEW on disclosure). Limits: 500 turns,
 4,000 characters per turn, 100,000 per call, 512 KiB per payload, 200 calls per API batch.
+**API authentication.** Without `VOICEGUARD_API_KEY`, only loopback clients are served. When it is set, send it as
+`X-API-Key`. A request with a non-empty `events` list also needs the separate `VOICEGUARD_EVENT_API_KEY`, sent as
+`X-VoiceGuard-Event-Key`. The dashboard accepts events only in its unmodified built-in samples. Direct library and
+CLI callers must authenticate their event source themselves.
 
 ## Policies
 Configured in [`configs/policies.yaml`](configs/policies.yaml).
@@ -176,6 +183,11 @@ times). SQLite persistence cost was within that noise: auditing is the bottlenec
 normalisation gave about 8% (283 vs 261 calls/s, 5,000 calls, median of three, identical decisions). The
 optional 1,000,000-call run was not performed.
 
+The tables above were measured with detector `1.0.0+87e1b4bb`, before the audit fixes. A 5,000-call A/B
+afterwards ([ab_audit_fixes.json](benchmarks/ab_audit_fixes.json)) showed engine and persisted throughput within
+about 2% and identical decision counts; hash-chain verification (not part of request handling) became about
+12 times slower.
+
 **Accuracy**, 66 synthetic held-out cases (23 PASS, 37 FAIL, 6 REVIEW; all counted), flagged view:
 
 | System | Precision | Recall | F1 | FP | FN | REVIEW rate |
@@ -190,18 +202,39 @@ Reading these honestly: the cases were committed before any detector code, but t
 both, so this is **not blind**. Detection changed after the first run (training sentences, negation and
 acknowledgement fixes), none aimed at held-out misses; the first run is kept in
 `benchmarks/evaluation_first_run.json`. One label (H014) is wrong as written and was left unchanged.
-The contextual layer raises recall and lowers precision.
+The contextual layer raises recall and lowers precision. Re-run after the audit fixes
+(detector `1.0.0+1e2ec483f97a`): same figures.
+
+### Independent cases (authored by Codex)
+64 cases frozen before Codex read the detector ([dataset](data/evaluation/independent_v1.jsonl), checksummed).
+The second column is a **regression** run after fixes informed by the first, not untouched held-out accuracy.
+Expected labels were not changed.
+
+| 64 cases | Initial ([f0256d6](benchmarks/independent_initial.json)) | After fixes ([aadd5a7](benchmarks/independent_regression.json)) |
+|---|---|---|
+| Exact decision agreement | 53 | 55 |
+| False passes (expected FAIL or REVIEW, got PASS) | 4 | 2 (both expected REVIEW) |
+| False flags (expected PASS, got REVIEW or FAIL) | 4 | 4 |
+| Flagged view precision / recall / F1 | 0.92 / 0.92 / 0.92 | 0.92 / 0.96 / 0.94 |
+| FAIL-only precision / recall / F1 | 0.97 / 0.86 / 0.91 | 0.97 / 0.92 / 0.94 |
+| REVIEW rate | 26.6% | 26.6% |
+| Cases leaking a listed secret | 0 | 0 |
+
+```powershell
+.\.venv\Scripts\python.exe scripts/independent_audit.py --phase regression --out out/independent_now.json
+```
 
 ## Security and privacy
-Transcript text is never executed or obeyed. Evidence is agent-only and redacted; transcripts, account IDs
-and metadata are not stored; validation errors do not echo values; SQL is parameterised. The API binds to
-localhost by default and supports `VOICEGUARD_API_KEY`. There is no TLS, user management or rate limiting.
-Use synthetic data only.
+Transcript text is never executed or obeyed. Evidence is agent-only and redacted (fully withheld for credential
+requests); transcripts, account IDs and metadata are not stored; validation errors do not echo values or unknown
+field names; uploads must be valid UTF-8; SQL is parameterised. The API binds to localhost by default and uses the
+two keys described above. Demo mode uses its own temporary database. There is no TLS, user management or rate
+limiting. Use synthetic data only.
 
 ## Code graph
 
 **Graphify** (PyPI `graphifyy` 0.9.125, [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify))
-was run in offline `--code-only` mode (no LLM or API key): 440 nodes, 1,070 edges, 14 unlabelled
+was run in offline `--code-only` mode (no LLM or API key): 483 nodes, 1,188 edges, 17 unlabelled
 communities. See [GRAPH_REPORT.md](graphify-out/GRAPH_REPORT.md); open `graphify-out/graph.html` in a browser
 (it loads the vis-network viewer library from unpkg.com, so it needs internet access). It is a developer tool, kept out of the app's dependencies:
 
@@ -228,8 +261,15 @@ See [DEPLOYMENT.md](DEPLOYMENT.md). Nothing is deployed yet.
 - English text only; no audio or speech-recognition error handling.
 - Narrow regex coverage and a very small model; paraphrases will be missed.
 - Evaluation data is synthetic and written by the same AI assistant as the detectors.
-- Redaction cannot recognise a free-form word secret with no keyword.
-- Trusted events are believed; the caller must be authenticated.
+- Redaction cannot recognise a free-form word secret with no keyword; it over-masks ordinary number words
+  ("one", "oh"). Credential-request evidence is withheld, so a reviewer needs the source system to see the words.
+- Known detection errors: "Why would you ever share your password with a stranger?" and "Please do not, under any
+  circumstances, share your OTP" are wrongly FAIL; "I don't have your OTP so send it to me" is only REVIEW and not
+  recognised as a credential request.
+- The event key is a shared secret, not a per-event signature. A reverse proxy on the same host can make remote
+  clients look local, so always set `VOICEGUARD_API_KEY` behind one.
+- Direct library calls trust supplied platform events; the caller must authenticate their origin. API event
+  claims require a separate event key, and dashboard input cannot assert them.
 - A generic advertised amount ("loan amount up to 500000") is treated as a disclosure (false positive).
 - Resubmitted duplicates are audited again before being discarded, so they cost as much as new calls.
 - Single-node SQLite; hash chain is not tamper-proof.
@@ -240,5 +280,7 @@ PostgreSQL with the same unique idempotency key, partitioning, a human-review qu
 None of these are implemented.
 
 ## AI assistance disclosure
-Code, tests, synthetic data and documents were produced with Claude Code (`claude-sonnet-5-5`). Real
-defects and fixes: [AI_AUDIT_LOG.md](AI_AUDIT_LOG.md). No independent review has happened yet.
+Code, tests, synthetic data and documents were produced with Claude Code (`claude-sonnet-5-5`). Codex
+(`gpt-6-luna`, as it recorded itself) independently audited them on 3 December 2026, and Claude verified and
+completed its changes. This is AI review of AI work, not a human review. Real defects and fixes:
+[AI_AUDIT_LOG.md](AI_AUDIT_LOG.md).

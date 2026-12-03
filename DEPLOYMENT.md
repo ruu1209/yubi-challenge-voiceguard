@@ -1,13 +1,14 @@
 # Publishing and deployment
 
-Nothing has been pushed or deployed. Every step here is yours to run.
+Nothing has been pushed or deployed. Every step here is yours to run. The recommended public deployment is the
+dashboard in demo mode only; it does not expose the API.
 
 ## What is verified and what is assumed
 
 | Item | Status |
 |---|---|
 | Install from lockfiles, demo, tests on Windows 11 / Python 3.12.10 | verified |
-| API and dashboard on localhost | verified |
+| API and dashboard on localhost, both keys, demo mode, file upload | verified (upload injected by script) |
 | Linux install and tests | **assumed** until the `ci` workflow passes |
 | Docker build and run | **unverified** (no Docker on the development machine); CI builds it |
 | Streamlit Community Cloud | **assumed**; never tried. Check its current terms and limits |
@@ -15,7 +16,7 @@ Nothing has been pushed or deployed. Every step here is yours to run.
 ## 1. Create the GitHub repository
 
 1. Sign in to your own account at https://github.com and choose **New repository**.
-2. Name it, for example `voiceguard`. Choose visibility (the evaluators must be able to read it).
+2. Name it `yubi-challenge-voiceguard` (or change the URL below). Choose visibility (the evaluators must be able to read it).
 3. Do **not** add a README, `.gitignore` or licence. Create it and copy the HTTPS URL.
 
 ## 2. Push
@@ -30,7 +31,7 @@ git log --format="%an <%ae>" -1
 From the project folder, replacing the URL with yours:
 
 ```powershell
-git remote add origin https://github.com/YOUR_USERNAME/voiceguard.git
+git remote add origin https://github.com/ruu1209/yubi-challenge-voiceguard.git
 ```
 
 ```powershell
@@ -75,10 +76,11 @@ Demonstration (exits by itself):
 docker run --rm voiceguard
 ```
 
-API on http://localhost:8000/docs:
+API on http://localhost:8000/docs. Requests reach the container from a non-loopback address, so an API key is
+required. Set both variables to values of your own in your shell first:
 
 ```powershell
-docker run --rm -p 8000:8000 -e VOICEGUARD_DB=/app/out/api.db voiceguard python -m voiceguard serve --host 0.0.0.0
+docker run --rm -p 127.0.0.1:8000:8000 -e VOICEGUARD_API_KEY -e VOICEGUARD_EVENT_API_KEY -e VOICEGUARD_DB=/app/out/api.db voiceguard python -m voiceguard serve --host 0.0.0.0
 ```
 
 Dashboard on http://localhost:8501:
@@ -91,7 +93,10 @@ Add `-v voiceguard-data:/app/out` to keep a database. Health endpoint: `GET /hea
 
 ## 5. Environment variables
 See `.env.example`. `.env` files are not read automatically. Never expose the API publicly without
-`VOICEGUARD_API_KEY` (choose your own value) and TLS in front. Never send real customer data.
+`VOICEGUARD_API_KEY` (choose your own value) and TLS in front. Requests that include non-empty platform events
+also require a separate `VOICEGUARD_EVENT_API_KEY`; provide it only to the trusted telephony/IVR/CRM
+integration using `X-VoiceGuard-Event-Key`. Dashboard JSON input rejects event claims. Never send real
+customer data.
 
 ## 6. Troubleshooting
 
@@ -111,7 +116,7 @@ See `.env.example`. `.env` files are not read automatically. Never expose the AP
 
 A commit cannot contain its own hash.
 
-1. Finish the independent review; apply fixes with tests.
+1. Compare the project with the organiser's official brief, if you have it.
 2. Replace every `TO_BE_FILLED` value in `SUBMISSION.md` and `README.md`. For **Target Commit Hash** in
    `SUBMISSION.md`, write the tested source commit and label it "tested source commit", or write
    "supplied in the submission form".

@@ -1,49 +1,55 @@
 # Test and verification report (3 December 2026)
 
 Environment: Windows 11, AMD Ryzen 7 5800HS (16 logical CPUs), 16 GB, Python 3.12.10.
+Final detector `1.0.0+1e2ec483f97a`, policy `1.0.0+e83f1bce`.
 
 ## Automated tests
-Command: `python -m pytest --cov` → **139 passed, 0 failed, 0 skipped**, 1 deprecation warning
-(Starlette test client), 84 s with coverage. Total coverage **94%** (statements and branches combined).
-Core modules: engine, temporal, normalize, policy, redact 100%; detect 96%; storage 92%; ingest 91%.
-Lowest: contextual 82%, bench 85%; `__main__` 0% (exercised by the demo, not by pytest).
+`python -m pytest --cov`: **180 passed, 0 failed, 0 skipped**, 1 deprecation warning (Starlette test client),
+**94%** total coverage. engine, temporal, normalize, policy, redact 100%; api and detect 97%; storage 94%;
+ingest 91%; lowest contextual 82%; `__main__` 0% (exercised by the demo, not pytest).
 
 | Directory | Scope |
 |---|---|
 | `tests/unit` | validation, strict JSON, normalisation, redaction, policy loading, state rules, metrics, leakage |
 | `tests/integration` | demo, storage, concurrency, API, CLI, parallel batch, benchmark smoke, dashboard (AppTest) |
 | `tests/property` | Hypothesis checks of I1-I6, I8-I10 and termination (derandomised) |
-| `tests/adversarial` | obfuscation, negation, rhetorical requests, injection, long and pathological input |
+| `tests/adversarial` | obfuscation, negation, rhetorical requests, injection, long input, audit regressions |
 
-I7 is checked by the concurrent-duplicate tests in `tests/integration`.
+History: 139 passed before the audit; Codex's one full run 167 passed / 2 failed; Codex's final tree 169 passed
+when Claude ran it; 180 after the A19-A20 fixes and their regressions. One newly written test sentence was
+replaced before commit: it was a reference-resolution gap (also present at `f0256d6`), not a negation case.
 
-## Other checks performed
+## Live checks after the fixes
 | Check | Result |
 |---|---|
-| `python -m voiceguard demo` | 9/9 invariant and integrity checks pass, exit 0; 2.4 s warm wall clock |
-| Clean copy, new venv, no pip cache | install 177 s; demo 2.2 s; 138/138 tests (before the last dashboard test) |
-| `pip check` in that venv | no broken requirements |
-| Live API on localhost | `/ready`, `/audit` (FAIL P001), `/metrics`, `/docs` responded |
-| Dashboard in a browser | overview empty and filled, playground, explorer, policies, benchmarks, architecture, 375 px width |
-| Secret and personal-path scan (pattern search) | no matches |
-| 100,000-call benchmark | completed, 0 errors; resubmitted 10,000 calls: 10,000 duplicates, 0 new records |
-| ASCII fast path A/B | 283 vs 261 calls/s (8%), identical decisions |
+| API, loopback, no API key | plain audit 200; events without or with wrong event key 401; right key 200; batch with events and no key 401 |
+| API with `VOICEGUARD_API_KEY` | without header 401, with header 200 |
+| Non-loopback client without key | 401 in the test client; not tried over a real network |
+| Dashboard upload in the browser | file injected into the real upload control by script: valid file FAIL, invalid UTF-8 rejected; OS file dialog not used |
+| Dashboard demo mode | no upload or text box, empty isolated database, built-in sample audits |
+| `pip check` | no broken requirements |
+| Frozen dataset checksum in a fresh clone | matches |
+| CI workflow YAML | parses (never executed) |
+| Code graph | regenerated: 483 nodes, 1,188 edges, 17 communities; no absolute paths |
+
+## Evaluation
+- 66 held-out cases: all figures identical before and after the audit fixes (`benchmarks/evaluation.json`).
+- 64 independent cases: initial 53/64, regression 55/64; table in `README.md`. Leakage is checked only for the
+  secrets listed in those cases. Nothing was tuned against the remaining nine differences.
+
+## Performance
+5,000 calls, three alternating runs, `f0256d6` vs `aadd5a7` (`benchmarks/ab_audit_fixes.json`): engine 452-467
+vs 449-461 calls/s, persisted 416-424 vs 420-425, identical decision counts. Chain verification 0.04 s vs
+0.5 s. The 100,000-call figures in `benchmarks/REPORT.md` are from the earlier detector and were not re-run.
 
 ## Three-minute requirement
-| Path (Windows, fresh `git clone`, no pip cache) | Time |
+| Path (Windows) | Time |
 |---|---|
-| `py -3.12 scripts/run_demo.py` (core dependencies only) | **27 s** cold, 6.7 s second run |
-| Full dev install (`requirements-dev.txt`) then demo | 197 s — **exceeds** three minutes |
-| Demo with dependencies already installed | 2.4 s |
-
-The launcher was added because of the 197 s result. The 27 s run used a clone of the committed code plus
-the new launcher and core lockfile before they were committed. Repeated afterwards from a clone of the committed
-head: 29 s, exit 0, no pip cache. A later fresh-clone run of the full install
-also passed 139/139 tests with `pip check` clean. Docker build time was not measured.
+| `py -3.12 scripts/run_demo.py`, fresh clone of `aadd5a7`, no pip cache | **21 s** cold, 5.5 s second run |
+| Full dev install then demo (measured before the audit; dependencies unchanged) | 197 s, **exceeds** three minutes |
 
 ## Not verified
 - Docker build and run (Docker not installed). CI is configured to do it; **it has never run**.
 - Linux, GitHub Actions, any hosted deployment.
-- Dashboard file-upload interaction in a browser; error banner for a corrupted benchmark file.
-- 1,000,000-call benchmark (not run).
-- Independent code review; independently authored blind evaluation data.
+- 100,000-call benchmark on the final detector; 1,000,000-call run.
+- Human code review; compliance with the official problem brief (not supplied).

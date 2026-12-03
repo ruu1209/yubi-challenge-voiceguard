@@ -17,3 +17,6 @@
 | D14 | ASCII fast path in normalisation | Profiling showed per-character Unicode work dominating | A second code path, kept equal by a property test |
 | D15 | Separate core lockfile and `scripts/run_demo.py` | Full install took 197 s from cold; the demo needs two direct dependencies | Two lockfiles to keep in step |
 | D13 | Held-out file committed before detector code | Prevents editing cases to fit | Same author wrote both, so not blind |
+| D16 | Separate event key from the API key | Reading audits must not grant the power to assert verification | Two shared secrets; not a per-event signature |
+| D17 | Withhold all evidence for credential requests | Secret values have no reliable boundary | Reviewers must consult the source system |
+| D18 | Warning-vocabulary pattern between negation and match | Unknown words default to "not negated" | Unlisted warning phrasings are flagged |

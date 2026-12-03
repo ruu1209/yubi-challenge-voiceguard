@@ -26,6 +26,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install --no-deps -e .
       - run: python -m pytest --cov --cov-fail-under=85
+      - run: python scripts/run_demo.py
       - run: python -m voiceguard demo
       - run: python -m voiceguard bench --sizes 500 --workers 1 2 --compare-size 500 --out out/smoke-bench
 

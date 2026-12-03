@@ -20,4 +20,5 @@ docker:
 	docker build -t voiceguard . && docker run --rm voiceguard
 lock:
 	uv pip compile requirements.in --universal --python-version 3.12 -o requirements.txt
+	uv pip compile requirements-core.in -c requirements.txt --universal --python-version 3.12 -o requirements-core.txt
 	uv pip compile requirements-dev.in -c requirements.txt --universal --python-version 3.12 -o requirements-dev.txt

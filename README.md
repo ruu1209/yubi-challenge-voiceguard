@@ -20,7 +20,21 @@ evidence*, not that the call is safe. All policies and data are synthetic exampl
 - CLI, REST API (OpenAPI at `/docs`) and Streamlit dashboard over one engine
 - Unit, integration, property-based, adversarial and concurrency tests; benchmarks and baseline comparison
 
-## Quick start (Windows PowerShell, Python 3.12)
+## One-command demonstration
+
+From a clean checkout with Python 3.12 (creates `.venv-demo`, installs only the pinned core dependencies,
+runs the end-to-end demonstration):
+
+```powershell
+py -3.12 scripts/run_demo.py
+```
+
+Linux/macOS: `python3.12 scripts/run_demo.py` (not tested locally). Measured on Windows from a fresh clone
+with no pip cache: **27 s** total, 6.7 s on a second run. Install time depends on the network.
+
+## Full setup (API, dashboard, tests)
+
+This installs the dashboard stack too and took about 3 minutes with no cache.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -34,7 +48,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --no-deps -e .
 ```
 
-**One-command end-to-end demonstration:**
+Run the demonstration inside that environment:
 
 ```powershell
 .\.venv\Scripts\python.exe -m voiceguard demo

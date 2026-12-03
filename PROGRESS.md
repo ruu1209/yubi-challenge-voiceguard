@@ -14,6 +14,7 @@ Agent for all completed rows: Claude Code (`claude-sonnet-5-5`).
 | T08 | Dashboard | completed | AppTest and browser check | screenshots not saved to the repo |
 | T09 | Benchmarks and baseline | completed | `benchmarks/REPORT.md` | 1M run optional, not done |
 | T10 | Graphify graph and AST fallback view | completed | `graphify-out/`, `docs/codegraph.md` | regenerate after code changes |
+| T07b | One-command run within three minutes | completed | 27 s from a fresh clone, `TEST_REPORT.md` | Linux unverified |
 | T11 | Docker | blocked | Dockerfile written | no local Docker; needs CI run |
 | T12 | CI workflow | pending verification | YAML parses | runs only after push |
 | T13 | Deployment | pending (owner) | `DEPLOYMENT.md` | owner deploys |

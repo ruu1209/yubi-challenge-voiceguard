@@ -29,8 +29,16 @@ I7 is checked by the concurrent-duplicate tests in `tests/integration`.
 | 100,000-call benchmark | completed, 0 errors; resubmitted 10,000 calls: 10,000 duplicates, 0 new records |
 | ASCII fast path A/B | 283 vs 261 calls/s (8%), identical decisions |
 
-Three-minute requirement: cold install plus demo was about 179 s on this network, only just inside three
-minutes. With dependencies installed the demo takes about 2 s. Install time depends on the network.
+## Three-minute requirement
+| Path (Windows, fresh `git clone`, no pip cache) | Time |
+|---|---|
+| `py -3.12 scripts/run_demo.py` (core dependencies only) | **27 s** cold, 6.7 s second run |
+| Full dev install (`requirements-dev.txt`) then demo | 197 s — **exceeds** three minutes |
+| Demo with dependencies already installed | 2.4 s |
+
+The launcher was added because of the 197 s result. The 27 s run used a clone of the committed code plus
+the new launcher and core lockfile before they were committed. A later fresh-clone run of the full install
+also passed 139/139 tests with `pip check` clean. Docker build time was not measured.
 
 ## Not verified
 - Docker build and run (Docker not installed). CI is configured to do it; **it has never run**.

@@ -9,7 +9,7 @@
 Financial-services voice agents must be audited at 100,000 calls a day (1.16/second average, more in bursts). Many breaches are wrong *order*, not single phrases: a balance read before verification, or selling after opt-out. Auditing must expose uncertainty and never leak the secrets it finds.
 
 ## 2. Solution Approach with Use Case
-VoiceGuard takes a transcript plus optional **trusted platform events** and returns PASS, REVIEW or FAIL with redacted evidence. A compliance analyst runs batches, filters failures and reviews uncertain calls. PASS means only that no configured violation was detected.
+VoiceGuard takes a transcript plus optional **trusted platform events** and returns PASS, REVIEW or FAIL with redacted evidence. A compliance analyst runs batches, filters failures and reviews uncertain calls. PASS means only that no configured violation was detected. `py -3.12 scripts/run_demo.py` runs the sample end to end (27 s from a fresh clone).
 
 Three layers: rules over normalised text; a small offline n-gram logistic regression that may only raise REVIEW; and temporal verification. The trade-off is explainability and reproducibility over the language understanding of a large model.
 

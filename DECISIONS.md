@@ -15,4 +15,5 @@
 | D11 | Store agent-turn snippets only, redacted | Customer speech holds most secrets | Reviewers see less context |
 | D12 | uv universal lock in `requirements.txt` | One pinned file for Windows, Linux, Docker, hosting | Includes dashboard deps in all installs; no hashes |
 | D14 | ASCII fast path in normalisation | Profiling showed per-character Unicode work dominating | A second code path, kept equal by a property test |
+| D15 | Separate core lockfile and `scripts/run_demo.py` | Full install took 197 s from cold; the demo needs two direct dependencies | Two lockfiles to keep in step |
 | D13 | Held-out file committed before detector code | Prevents editing cases to fit | Same author wrote both, so not blind |

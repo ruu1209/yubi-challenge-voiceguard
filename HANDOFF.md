@@ -20,6 +20,9 @@ graph, Dockerfile, CI workflow, documents.
 
 ## Reproduce
 ```powershell
+py -3.12 scripts/run_demo.py
+```
+```powershell
 .\.venv\Scripts\python.exe -m pytest --cov
 ```
 ```powershell

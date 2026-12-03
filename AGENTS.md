@@ -13,3 +13,4 @@ Read `PROJECT_CONTEXT.md`, `HANDOFF.md`, then only the files you need.
 - Do not push, publish or deploy without the owner's explicit approval.
 - Changing `configs/policies.yaml` or training data changes version identifiers by design.
 - Keep new dependencies out unless clearly justified in `DECISIONS.md`.
+- `requirements-core.txt` must stay consistent with `requirements.txt` (see `make lock`).

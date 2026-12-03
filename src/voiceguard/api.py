@@ -1,6 +1,7 @@
 """REST API. The same Engine and Store as the CLI and dashboard."""
 
 import hmac
+import ipaddress
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,7 +35,8 @@ async def _read_json(request: Request, limit: int):
         return exc
 
 
-def create_app(db_path: str | Path | None = None, api_key: str | None = None) -> FastAPI:
+def create_app(db_path: str | Path | None = None, api_key: str | None = None,
+               event_api_key: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.engine = Engine()
@@ -42,10 +44,30 @@ def create_app(db_path: str | Path | None = None, api_key: str | None = None) ->
         yield
 
     key = api_key if api_key is not None else os.environ.get("VOICEGUARD_API_KEY")
+    event_key = (event_api_key if event_api_key is not None
+                 else os.environ.get("VOICEGUARD_EVENT_API_KEY"))
 
-    def authorise(x_api_key: str | None = Header(default=None)):
+    def authorise(request: Request, x_api_key: str | None = Header(default=None)):
         if key and not hmac.compare_digest((x_api_key or "").encode(), key.encode()):
             raise HTTPException(401, "missing or invalid X-API-Key")
+        if not key:
+            try:
+                local = ipaddress.ip_address(request.client.host).is_loopback
+            except (ValueError, AttributeError):
+                local = False
+            if not local:
+                raise HTTPException(401, "API key required for non-loopback clients")
+
+    def authorise_events(request: Request, payload):
+        """Only a separately authenticated platform integration may assert trusted events."""
+        # An empty event list can only make a decision more restrictive; it cannot
+        # assert verification, authorization, consent restoration, or party changes.
+        supplied = isinstance(payload, dict) and bool(payload.get("events"))
+        if not supplied:
+            return
+        provided = request.headers.get("X-VoiceGuard-Event-Key", "")
+        if not event_key or not hmac.compare_digest(provided.encode(), event_key.encode()):
+            raise HTTPException(401, "trusted event authentication required")
 
     app = FastAPI(title="VoiceGuard", version=__version__, lifespan=lifespan,
                   description="Safety auditing of AI voice agent transcripts. Use synthetic data only.")
@@ -74,6 +96,7 @@ def create_app(db_path: str | Path | None = None, api_key: str | None = None) ->
                          422: {"description": "input rejected"}})
     async def audit(request: Request):
         payload = await _read_json(request, MAX_PAYLOAD_BYTES)
+        authorise_events(request, payload)
 
         def work():
             result = request.app.state.engine.audit(payload)
@@ -102,6 +125,10 @@ def create_app(db_path: str | Path | None = None, api_key: str | None = None) ->
             raise HTTPException(422, "body must be {\"calls\": [conversation, ...]}")
         if len(calls) > MAX_BATCH:
             raise HTTPException(413, f"at most {MAX_BATCH} calls per request")
+        if any(isinstance(call, dict) and bool(call.get("events")) for call in calls):
+            provided = request.headers.get("X-VoiceGuard-Event-Key", "")
+            if not event_key or not hmac.compare_digest(provided.encode(), event_key.encode()):
+                raise HTTPException(401, "trusted event authentication required")
 
         def work():
             items: list[dict] = []

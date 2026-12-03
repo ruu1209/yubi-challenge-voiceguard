@@ -5,7 +5,7 @@
 version: "1.0.0"
 
 fragments:
-  request: "(?:tell|share|read|give|send|say|provide|confirm|enter|type|forward|dictate|punch|disclose|what is|what's|i need|i require|need your|can i have|can i get|may i have|may i know)"
+  request: "(?:tell|share|read|give|send|say|whisper|provide|confirm|enter|type|forward|dictate|punch|disclose|what is|what's|i need|i require|need your|can i have|can i get|may i have|may i know)"
   credential: "(?:otp|one[- ]time (?:password|passcode|code|pin)|m?pin(?! the)|password|passcode|cvv|cvc|security code|verification code|secret code)"
   number: "(?:\\d|\\b(?:thousand|lakh|crore|hundred)\\b)"
   money: "(?:balance|outstanding(?: amount| balance| dues?)?|amount due|total due|dues|loan amount|credit limit|salary)"

@@ -1,5 +1,6 @@
 """Audit engine: evidence aggregation and decision precedence. No I/O besides config loading."""
 
+import json
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,7 +42,7 @@ def merge(findings: list[Finding]) -> list[Finding]:
     return merged
 
 
-DETECTOR_SOURCES = ("contextual", "detect", "engine", "ingest", "models", "normalize", "redact", "temporal")
+DETECTOR_SOURCES = ("contextual", "detect", "engine", "ingest", "models", "normalize", "policy", "redact", "temporal")
 
 
 def _fingerprint(use_contextual: bool) -> str:
@@ -56,7 +57,9 @@ class Engine:
                  use_contextual: bool = True):
         self.registry = registry or load_policies()
         self.classifier = (classifier or default_classifier()) if use_contextual else None
-        self.detector_version = f"{__version__}+{_fingerprint(use_contextual)}"
+        model = (json.dumps({'weights': self.classifier.weights, 'bias': self.classifier.bias},
+                            sort_keys=True, separators=(',', ':')) if self.classifier else 'rules-only')
+        self.detector_version = f"{__version__}+{sha256(_fingerprint(use_contextual) + model)[:12]}"
 
     # -- core ---------------------------------------------------------------------------------
     def _findings(self, convo: Conversation) -> tuple[list[Finding], list[str]]:
@@ -78,7 +81,11 @@ class Engine:
 
             def add(pid, certainty, sources, explanation, invariants=(), span=None, score=None):
                 nonlocal evidence
-                evidence = evidence if evidence is not None else redact(turn.text)
+                # A contextual reference can contain a secret with no keyword at all.
+                credential_context = any(h.policy_id == 'P001' for h in analysed.hits)
+                evidence = evidence if evidence is not None else (
+                    '[REDACTED: credential solicitation]' if credential_context or pid == 'P001'
+                    else redact(turn.text))
                 findings.append(Finding(
                     policy_id=pid, invariant_ids=invariants, turn_index=turn.index, certainty=certainty,
                     severity=reg.policies[pid].severity, sources=sources, explanation=explanation,

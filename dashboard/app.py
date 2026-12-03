@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 import streamlit as st
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))  # lets a hosted checkout run without inst
 from voiceguard.batch import run_batch  # noqa: E402
 from voiceguard.engine import Engine  # noqa: E402
 from voiceguard.generator import generate  # noqa: E402
-from voiceguard.ingest import MAX_PAYLOAD_BYTES, IngestError, iter_file, loads  # noqa: E402
+from voiceguard.ingest import MAX_PAYLOAD_BYTES, IngestError, decode_utf8, iter_file, loads  # noqa: E402
 from voiceguard.storage import Store  # noqa: E402
 
 DEMO_MODE = os.environ.get("VOICEGUARD_DEMO_MODE", "") == "1"
@@ -36,8 +37,15 @@ def engine() -> Engine:
 
 
 @st.cache_resource
+def _store(path: str, demo: bool) -> Store:
+    # Public mode must never open a pre-existing private database, even if configured.
+    if demo:
+        path = str(Path(tempfile.mkdtemp(prefix='voiceguard-demo-')) / 'synthetic.db')
+    return Store(path)
+
+
 def store() -> Store:
-    return Store(DB_PATH)
+    return _store(DB_PATH, DEMO_MODE)
 
 
 def samples() -> dict[str, str]:
@@ -138,7 +146,11 @@ def page_playground():
             if upload.size > MAX_PAYLOAD_BYTES:
                 st.error("File is too large.")
                 return
-            default = upload.getvalue().decode("utf-8", errors="replace")
+            try:
+                default = decode_utf8(upload.getvalue())
+            except IngestError:
+                st.error("File must contain valid UTF-8 JSON.")
+                return
         text = st.text_area("Conversation JSON (schema 1.0)", default, height=300,
                             key=f"text-{name}-{upload.name if upload else ''}")
     if not st.button("Run audit", type="primary"):
@@ -147,6 +159,10 @@ def page_playground():
         payload = loads(text)
     except IngestError as exc:
         payload = exc
+    # Unmodified built-in samples carry synthetic platform events; anything typed or uploaded may not.
+    if text != choices[name] and isinstance(payload, dict) and payload.get("events"):
+        st.error("Trusted platform events are accepted only through the authenticated API integration.")
+        return
     with st.spinner("Auditing"):
         result = engine().audit(payload).model_dump(mode="json")
     st.caption("Playground results are not saved.")

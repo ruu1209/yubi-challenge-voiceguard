@@ -182,10 +182,25 @@ class Store:
     def verify_chain(self) -> bool:
         prev = "0" * 64  # genesis: removing early rows is detected
         with self._connect() as db:
-            for row in db.execute("SELECT result_json, prev_hash, record_hash FROM audits ORDER BY seq"):
+            db.execute('BEGIN')  # a consistent snapshot, including the policy index
+            for row in db.execute("SELECT * FROM audits ORDER BY seq"):
                 if row["prev_hash"] != prev:
                     return False
                 if sha256(row["prev_hash"] + row["result_json"]) != row["record_hash"]:
+                    return False
+                try:
+                    result = AuditResult.model_validate_json(row['result_json'])
+                except ValueError:
+                    return False
+                fields = ('audit_id', 'call_id', 'payload_hash', 'decision', 'status', 'severity')
+                if any(row[f] != getattr(result, f) for f in fields):
+                    return False
+                if (row['idempotency_key'] != idempotency_key(result)
+                        or row['latency_ms'] != result.ops.latency_ms
+                        or row['created_at'] != result.ops.audited_at):
+                    return False
+                policies = {r[0] for r in db.execute('SELECT policy_id FROM audit_policies WHERE seq=?', (row['seq'],))}
+                if policies != set(result.policy_ids):
                     return False
                 prev = row["record_hash"]
         return True

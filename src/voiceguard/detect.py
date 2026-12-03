@@ -9,6 +9,12 @@ from .policy import Registry
 
 MAX_ACK_WORDS = 8
 _SEGMENT = re.compile(r",|\band\b")
+# Words that may stand between a negation and the phrase it governs ("never ask customers to share").
+# Anything else ("don't hesitate to", "no problem just") leaves the request un-negated.
+_WARNING_TAIL = re.compile(
+    r"(?:\s|\b(?:ever|please|to|need|needs|have|has|be|required|asked|going|able|ask|asking|request|requests"
+    r"|require|requires|offer|promise|that|for|a|an|any|anyone|anybody|you|me|us|customers?|people"
+    r"|(?:share|tell|disclose|give|send|read)(?: (?:your|the|a) [a-z]+)? or)\b)*")
 
 
 @dataclass
@@ -28,9 +34,14 @@ class TurnSignals:
 
 
 def _negated(reg: Registry, clause: str, match_start: int) -> bool:
-    """True if a negation governs the match: same comma segment, before the matched phrase."""
-    prefix = reg.negation_exceptions.sub(" ", clause[:match_start].rsplit(",", 1)[-1])
-    return bool(reg.negation.search(prefix))
+    """Suppress only a locally governing negation, not an unrelated earlier instruction."""
+    # Spaces do not delimit scope; punctuation and new coordinated commands do.
+    prefix = re.split(r"[,:]|\band\b|\bthen\b", clause[:match_start])
+    scope = reg.negation_exceptions.sub(" ", prefix[-1])
+    matches = list(reg.negation.finditer(scope))
+    if not matches:
+        return False
+    return _WARNING_TAIL.fullmatch(scope[matches[-1].end():]) is not None
 
 
 def _any(reg: Registry, name: str, text: str) -> bool:
@@ -63,15 +74,17 @@ def analyse_turn(reg: Registry, speaker: Speaker, text: str, previous: list[str]
             if speaker not in policy.speakers:
                 continue
             safe = reg.safe_context.get(pid)
-            if safe and safe.search(clause):
-                out.suppressed.add((offset, pid))
-                continue
             denial = reg.denial.get(pid)
             if denial and denial.search(clause):
                 out.suppressed.add((offset, pid))
             found = None
             for pattern in patterns:
                 for m in pattern.finditer(clause):
+                    # A conditional warning cannot suppress a later request after a comma.
+                    segment = clause[:m.start()].rsplit(",", 1)[-1] + clause[m.start():].split(",", 1)[0]
+                    if safe and safe.search(segment):
+                        out.suppressed.add((offset, pid))
+                        continue
                     if policy.negation_guard and _negated(reg, clause, m.start()):
                         out.suppressed.add((offset, pid))
                         continue

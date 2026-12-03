@@ -35,6 +35,8 @@ def _chunks(items: Iterable, size: int) -> Iterator[list]:
 def audit_stream(items: Iterable, *, engine: Engine | None = None, workers: int = 1,
                  chunk_size: int = 200) -> Iterator[list[AuditResult]]:
     """Yield result chunks in input order. Worker processes always use the default configuration."""
+    if workers < 1 or chunk_size < 1:
+        raise ValueError('workers and chunk_size must be positive')
     if workers <= 1:
         engine = engine or Engine()
         for chunk in _chunks(items, chunk_size):

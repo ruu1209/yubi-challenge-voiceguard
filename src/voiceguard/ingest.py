@@ -25,6 +25,14 @@ def sha256(data: str | bytes) -> str:
     return hashlib.sha256(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data).hexdigest()
 
 
+def decode_utf8(raw: bytes) -> str:
+    """Decode uploaded text strictly so invalid bytes cannot become replacement characters."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise IngestError(["invalid_utf8"], payload_hash=sha256(raw)) from None
+
+
 def _no_duplicate_keys(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -38,7 +46,7 @@ def _reject_constant(_):
 
 def loads(raw: str | bytes, limit: int = MAX_PAYLOAD_BYTES):
     """Strict JSON decoding with a size limit."""
-    if len(raw) > limit:
+    if len(raw.encode('utf-8', 'surrogatepass') if isinstance(raw, str) else raw) > limit:
         raise IngestError(["payload_too_large"], payload_hash=sha256(raw))
     try:
         return json.loads(raw, object_pairs_hook=_no_duplicate_keys, parse_constant=_reject_constant)
@@ -48,8 +56,9 @@ def loads(raw: str | bytes, limit: int = MAX_PAYLOAD_BYTES):
 
 
 def _safe_path(loc) -> str:
-    # Unknown field names are caller-controlled, so mask anything that is not a plain identifier.
-    parts = [str(p) if isinstance(p, int) or re.fullmatch(r"[a-z_]{1,24}", str(p)) else "<field>" for p in loc]
+    # Even an innocent-looking unknown field name may itself be a password.
+    allowed = set(Conversation.model_fields) | {'index', 'speaker', 'text', 'type', 'after_turn', 'source'}
+    parts = [str(p) if isinstance(p, int) or p in allowed else "<field>" for p in loc]
     return ".".join(parts) or "conversation"
 
 

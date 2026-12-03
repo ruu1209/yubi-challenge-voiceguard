@@ -162,7 +162,7 @@ def test_benchmark_smoke(tmp_path):
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "api.db", api_key="")) as test_client:
+    with TestClient(create_app(tmp_path / "api.db", api_key=""), client=('127.0.0.1', 50000)) as test_client:
         yield test_client
 
 

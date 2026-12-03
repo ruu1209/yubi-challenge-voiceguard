@@ -1,0 +1,191 @@
+"""SQLite persistence: WAL, parameterised SQL, idempotent inserts and a hash chain.
+
+One short-lived connection per operation, so no connection is ever shared between threads.
+The hash chain detects accidental or naive edits only. Anyone with write access can recompute it;
+it is not tamper-proof without an external anchor for the latest hash.
+"""
+
+import json
+import random
+import sqlite3
+import time
+from collections.abc import Iterable
+from contextlib import contextmanager
+from pathlib import Path
+
+from .ingest import sha256
+from .models import AuditResult, Status
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS audits(
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  audit_id TEXT NOT NULL UNIQUE,
+  call_id TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('PASS','REVIEW','FAIL')),
+  status TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  latency_ms REAL NOT NULL,
+  created_at TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  prev_hash TEXT NOT NULL,
+  record_hash TEXT NOT NULL,
+  CHECK(status = 'COMPLETED')
+);
+CREATE INDEX IF NOT EXISTS ix_audits_call ON audits(call_id);
+CREATE INDEX IF NOT EXISTS ix_audits_filter ON audits(decision, severity);
+CREATE TABLE IF NOT EXISTS audit_policies(
+  seq INTEGER NOT NULL REFERENCES audits(seq), policy_id TEXT NOT NULL, PRIMARY KEY(policy_id, seq));
+CREATE TABLE IF NOT EXISTS incidents(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL, call_id TEXT, payload_hash TEXT NOT NULL, detail TEXT NOT NULL,
+  created_at TEXT NOT NULL, UNIQUE(kind, payload_hash, detail));
+"""
+
+STORED, DUPLICATE, CONFLICT, REJECTED, ERROR = "STORED", "DUPLICATE", "CONFLICT", "REJECTED", "ERROR"
+
+
+def idempotency_key(result: AuditResult) -> str:
+    return sha256(f"{result.call_id}|{result.policy_version}|{result.detector_version}")
+
+
+class Store:
+    def __init__(self, path: str | Path, retries: int = 5):
+        self.path = str(path)
+        self.retries = retries
+        if self.path == ":memory:":
+            raise ValueError("use a file path; each operation opens its own connection")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA synchronous=NORMAL")
+            yield db
+        finally:
+            db.close()
+
+    def _write(self, work):
+        """Run `work(db)` in one IMMEDIATE transaction, retrying a bounded number of times if locked."""
+        for attempt in range(self.retries):
+            try:
+                with self._connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        value = work(db)
+                    except BaseException:
+                        db.execute("ROLLBACK")
+                        raise
+                    db.execute("COMMIT")
+                    return value
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) and "busy" not in str(exc) or attempt == self.retries - 1:
+                    raise
+                time.sleep(0.05 * 2**attempt * (1 + random.random()))
+
+    # -- writes -------------------------------------------------------------------------------
+    @staticmethod
+    def _incident(db, kind: str, result: AuditResult, detail: str):
+        db.execute("INSERT OR IGNORE INTO incidents(kind, call_id, payload_hash, detail, created_at) "
+                   "VALUES(?,?,?,?,?)",
+                   (kind, result.call_id, result.payload_hash, detail, result.ops.audited_at))
+
+    def _save_one(self, db, result: AuditResult) -> str:
+        if result.status is Status.REJECTED:
+            self._incident(db, "REJECTED", result, json.dumps(result.errors))
+            return REJECTED
+        if result.status is Status.ERROR:
+            # Not an audit: recorded as an incident, so a later successful retry can still be stored.
+            self._incident(db, "ERROR", result, json.dumps(result.errors))
+            return ERROR
+        key = idempotency_key(result)
+        row = db.execute("SELECT payload_hash FROM audits WHERE idempotency_key=?", (key,)).fetchone()
+        if row:
+            if row["payload_hash"] != result.payload_hash:
+                self._incident(db, "CONFLICT", result, "same_key_different_payload")
+                return CONFLICT
+            return DUPLICATE
+        last = db.execute("SELECT record_hash FROM audits ORDER BY seq DESC LIMIT 1").fetchone()
+        prev = last["record_hash"] if last else "0" * 64
+        body = result.model_dump_json()
+        seq = db.execute(
+            "INSERT INTO audits(idempotency_key, audit_id, call_id, payload_hash, decision, status, severity,"
+            " latency_ms, created_at, result_json, prev_hash, record_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (key, result.audit_id, result.call_id, result.payload_hash, result.decision, result.status,
+             result.severity, result.ops.latency_ms, result.ops.audited_at, body, prev, sha256(prev + body)),
+        ).lastrowid
+        db.executemany("INSERT INTO audit_policies(seq, policy_id) VALUES(?,?)",
+                       [(seq, pid) for pid in result.policy_ids])
+        return STORED
+
+    def save(self, result: AuditResult) -> str:
+        return self._write(lambda db: self._save_one(db, result))
+
+    def save_many(self, results: Iterable[AuditResult]) -> list[str]:
+        results = list(results)
+        return self._write(lambda db: [self._save_one(db, r) for r in results])
+
+    # -- reads --------------------------------------------------------------------------------
+    def get(self, audit_id: str) -> dict | None:
+        with self._connect() as db:
+            row = db.execute("SELECT result_json FROM audits WHERE audit_id=?", (audit_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def find(self, *, query: str | None = None, decision: str | None = None, severity: str | None = None,
+             policy_id: str | None = None, limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
+        where, args = [], []
+        if query:
+            where.append("(call_id = ? OR audit_id = ?)")
+            args += [query, query]
+        if decision:
+            where.append("decision = ?")
+            args.append(decision)
+        if severity:
+            where.append("severity = ?")
+            args.append(severity)
+        if policy_id:
+            where.append("seq IN (SELECT seq FROM audit_policies WHERE policy_id = ?)")
+            args.append(policy_id)
+        clause = f" WHERE {' AND '.join(where)}" if where else ""  # fixed fragments only
+        with self._connect() as db:
+            total = db.execute(f"SELECT COUNT(*) FROM audits{clause}", args).fetchone()[0]
+            rows = db.execute(f"SELECT result_json FROM audits{clause} ORDER BY seq DESC LIMIT ? OFFSET ?",
+                              [*args, max(1, min(limit, 500)), max(0, offset)]).fetchall()
+        return total, [json.loads(r[0]) for r in rows]
+
+    def metrics(self) -> dict:
+        with self._connect() as db:
+            decisions = dict(db.execute("SELECT decision, COUNT(*) FROM audits GROUP BY decision").fetchall())
+            total, avg, critical = db.execute(
+                "SELECT COUNT(*), AVG(latency_ms), COALESCE(SUM(severity='CRITICAL'),0) FROM audits").fetchone()
+            incidents = dict(db.execute("SELECT kind, COUNT(*) FROM incidents GROUP BY kind").fetchall())
+            policies = dict(db.execute(
+                "SELECT policy_id, COUNT(*) FROM audit_policies GROUP BY policy_id ORDER BY policy_id").fetchall())
+        return {
+            "total_audits": total,
+            "decisions": {d: decisions.get(d, 0) for d in ("PASS", "REVIEW", "FAIL")},
+            "violation_rate": decisions.get("FAIL", 0) / total if total else None,
+            "critical": critical,
+            "processing_errors": incidents.get("ERROR", 0),
+            "rejected_inputs": incidents.get("REJECTED", 0),
+            "conflicts": incidents.get("CONFLICT", 0),
+            "average_latency_ms": avg,
+            "policy_counts": policies,
+        }
+
+    def verify_chain(self) -> bool:
+        prev = "0" * 64  # genesis: removing early rows is detected
+        with self._connect() as db:
+            for row in db.execute("SELECT result_json, prev_hash, record_hash FROM audits ORDER BY seq"):
+                if row["prev_hash"] != prev:
+                    return False
+                if sha256(row["prev_hash"] + row["result_json"]) != row["record_hash"]:
+                    return False
+                prev = row["record_hash"]
+        return True

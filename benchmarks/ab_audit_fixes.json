@@ -1,0 +1,48 @@
+{
+    "measured_on":  "2026-12-03",
+    "machine":  "AMD Ryzen 7 5800HS, Windows 11, Python 3.12.10",
+    "method":  "5,000 seeded synthetic calls (seed 7), one process, 3 alternating runs each, 200-call warm-up",
+    "before":  {
+                   "commit":  "f0256d6",
+                   "detector_version":  "1.0.0+87e1b4bb",
+                   "engine_calls_per_s":  [
+                                              451.6,
+                                              466.5,
+                                              456.4
+                                          ],
+                   "persisted_calls_per_s":  [
+                                                 423.2,
+                                                 423.8,
+                                                 416.3
+                                             ],
+                   "verify_chain_s":  [
+                                          0.045,
+                                          0.043,
+                                          0.043
+                                      ]
+               },
+    "after":  {
+                  "commit":  "aadd5a7",
+                  "detector_version":  "1.0.0+1e2ec483f97a",
+                  "engine_calls_per_s":  [
+                                             461.3,
+                                             453,
+                                             449.4
+                                         ],
+                  "persisted_calls_per_s":  [
+                                                420.5,
+                                                424.1,
+                                                419.5
+                                            ],
+                  "verify_chain_s":  [
+                                         0.512,
+                                         0.565,
+                                         0.526
+                                     ]
+              },
+    "decision_counts_identical":  {
+                                      "PASS":  4009,
+                                      "FAIL":  794,
+                                      "REVIEW":  197
+                                  }
+}

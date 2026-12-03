@@ -52,6 +52,7 @@ graph LR
   ingest --> models
   policy --> ingest
   policy --> models
+  redact --> normalize
   storage --> ingest
   storage --> models
   temporal --> models

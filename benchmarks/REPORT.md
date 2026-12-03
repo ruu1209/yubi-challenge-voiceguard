@@ -14,7 +14,7 @@ Workload: seeded synthetic templates (about 20% risky scenarios). Real transcrip
 - python: 3.12.10
 - dependencies: {'pydantic': '2.14.4', 'pydantic-core': '2.50.5', 'pyyaml': '6.0.4', 'fastapi': '0.165.0'}
 - policy_version: 1.0.0+1d05382f
-- detector_version: 1.0.0+87e1b4bb
+- detector_version: 1.0.0+87e1b4bb (before the audit fixes; a later 5,000-call comparison with `1.0.0+1e2ec483f97a` is in `ab_audit_fixes.json`)
 - seed: 2026
 - chunk_size: 200
 

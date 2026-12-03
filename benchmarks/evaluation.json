@@ -6,8 +6,8 @@
     "FAIL": 37,
     "REVIEW": 6
   },
-  "policy_version": "1.0.0+1d05382f",
-  "detector_version": "1.0.0+87e1b4bb",
+  "policy_version": "1.0.0+e83f1bce",
+  "detector_version": "1.0.0+1e2ec483f97a",
   "baseline_keywords": [
     "otp",
     "pin",

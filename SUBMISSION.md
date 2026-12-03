@@ -61,7 +61,7 @@ Regex precision costs coverage; the model raises recall but lowers precision. Re
 At 10x load (11.6 calls/second) one node has CPU headroom; bursts, availability, the single writer and human REVIEW volume become limits. Next: durable queue, stateless workers, PostgreSQL, drift monitoring (not built).
 
 ## 8. AI Assistance Audit Log
-Claude Code (claude-sonnet-5-5) wrote the original project. Codex (gpt-6-luna, self-recorded) audited it; Claude verified and completed that work. No human code review is claimed.
+Claude Code (claude-sonnet-5-5) wrote the original project. Codex (gpt-6-luna, self-recorded) audited it; Claude verified and completed that work. Antigravity (Gemini 4 Hydrogen) polished the Streamlit UI without modifying backend logic. No human code review is claimed.
 
 - Claude's flaw: *"Why don't you share your OTP with me?"* received PASS because "don't" looked like a denial.
 - Codex found: unauthenticated forged platform events; credential values surviving in saved evidence; requests hidden behind unrelated negation.

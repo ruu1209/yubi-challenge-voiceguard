@@ -183,6 +183,19 @@ Codex's tree passed all 169 of its tests when Claude ran it. The items below wer
   changed its bytes and failed the checksum. Found before committing.
 - **Correction:** `-text` attribute for that one file. Checksum confirmed in a fresh clone.
 
+## Antigravity UI polish and verification (3 December 2026)
+Frontend-only visual polish in `.streamlit/config.toml` and `dashboard/app.py` by Antigravity (`Gemini 4 Hydrogen`); no detection engine, API, database, dataset, or policy files were modified.
+
+## A22. Percentage share indicators rendered with upward trend arrows
+- **Task:** Overview decision KPI cards (`dashboard/app.py`).
+- **Defect:** `st.metric(..., delta=f"{pct:.1%} of calls", delta_color="off")` defaulted to `delta_arrow="auto"`, displaying an upward trend arrow beside static percentage shares.
+- **Correction:** set `delta_arrow="off"` on `PASS`, `REVIEW`, and `FAIL` KPI cards.
+
+## A23. Benchmarks comparison chart legend clipped against adjacent card
+- **Task:** Benchmarks evaluation chart (`dashboard/app.py`).
+- **Defect:** verified in desktop browser (`1440x900`); the right-side Altair legend in `evaluation_comparison_chart` truncated system names and overflowed into the confusion matrix card.
+- **Correction:** moved the legend to horizontal bottom orientation and narrowed facet column width to `185`.
+
 ## Left unfixed (known)
 Detection errors listed in `README.md` under known limitations. The independent cases that still differ
 (`benchmarks/independent_regression.json`) were deliberately not tuned against.

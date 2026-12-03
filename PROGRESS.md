@@ -1,7 +1,7 @@
 # Progress
 
 Original implementation: Claude Code (`claude-sonnet-5-5`). Independent audit: Codex (`gpt-6-luna`, as it
-recorded itself). Final verification: Claude. All on or before 3 December 2026. The official Problem 4 brief
+recorded itself). Final verification: Claude. Frontend UI polish: Antigravity (`Gemini 4 Hydrogen`). All on 3 December 2026. The official Problem 4 brief
 was unavailable, so official compliance is unverified.
 
 | ID | Task | Status | Evidence | Remaining |
@@ -14,7 +14,7 @@ was unavailable, so official compliance is unverified.
 | T06 | CLI and API | completed | tests and live localhost checks | - |
 | T07 | Tests and defect fixes | completed | 180 passed, 94% | - |
 | T07b | One-command run within three minutes | completed | 21 s from a fresh clone | Linux unverified |
-| T08 | Dashboard | completed | AppTest, browser upload and demo mode | OS file dialog not exercised |
+| T08 | Dashboard | completed | AppTest, desktop/mobile browser & demo isolation verified | OS file dialog not exercised |
 | T09 | Benchmarks and baseline | completed with caveat | `benchmarks/REPORT.md`, A/B file | 100k not re-run on final detector |
 | T10 | Code graph | completed | `graphify-out/`, `docs/codegraph.md` | - |
 | T11 | Docker | blocked | Dockerfile written | needs a CI run |

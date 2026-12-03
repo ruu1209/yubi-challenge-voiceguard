@@ -18,6 +18,6 @@ Agent for all completed rows: Claude Code (`claude-sonnet-5-5`).
 | T11 | Docker | blocked | Dockerfile written | no local Docker; needs CI run |
 | T12 | CI workflow | pending verification | YAML parses | runs only after push |
 | T13 | Deployment | pending (owner) | `DEPLOYMENT.md` | owner deploys |
-| T14 | Documentation and report | completed | 681-word report | candidate fields |
+| T14 | Documentation and report | completed | 696-word report | candidate fields |
 | T15 | Independent review | pending (owner) | `HANDOFF.md` | Codex or human |
 | T16 | Push, freeze SHA, submit | pending (owner) | - | before 2026-12-06 14:00 IST |

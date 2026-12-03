@@ -37,7 +37,8 @@ I7 is checked by the concurrent-duplicate tests in `tests/integration`.
 | Demo with dependencies already installed | 2.4 s |
 
 The launcher was added because of the 197 s result. The 27 s run used a clone of the committed code plus
-the new launcher and core lockfile before they were committed. A later fresh-clone run of the full install
+the new launcher and core lockfile before they were committed. Repeated afterwards from a clone of the committed
+head: 29 s, exit 0, no pip cache. A later fresh-clone run of the full install
 also passed 139/139 tests with `pip check` clean. Docker build time was not measured.
 
 ## Not verified

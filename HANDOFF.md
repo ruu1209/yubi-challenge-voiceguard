@@ -60,4 +60,5 @@ trusted events are believed; single-node SQLite. Resubmitted duplicates are audi
 discarded, so they cost as much as new calls.
 
 ## Blockers
+Commit author is the Git identity configured on this machine; the owner should confirm it before pushing.
 Docker unverified; CI never run; not deployed; candidate details empty.

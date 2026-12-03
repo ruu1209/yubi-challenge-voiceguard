@@ -1,0 +1,15 @@
+**
+!requirements.txt
+!src/**
+!configs/**
+!data/samples/**
+!data/training/**
+!data/evaluation/**
+!dashboard/**
+!benchmarks/*.json
+!docs/**
+!graphify-out/graph.html
+!graphify-out/GRAPH_REPORT.md
+!.streamlit/config.toml
+**/__pycache__
+**/*.egg-info

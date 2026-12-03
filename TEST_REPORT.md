@@ -48,6 +48,11 @@ vs 449-461 calls/s, persisted 416-424 vs 420-425, identical decision counts. Cha
 | `py -3.12 scripts/run_demo.py`, fresh clone of `aadd5a7`, no pip cache | **21 s** cold, 5.5 s second run |
 | Full dev install then demo (measured before the audit; dependencies unchanged) | 197 s, **exceeds** three minutes |
 
+## Fresh-clone verification (`6fd76d3`)
+Full dev install, 180 passed, demo exit 0, `pip check` clean, regression evaluation reproduced (55/64). A separate
+environment with only `requirements.txt` (as Streamlit Community Cloud would install) loaded the dashboard in demo
+mode with no exception; this is not a hosted deployment.
+
 ## Not verified
 - Docker build and run (Docker not installed). CI is configured to do it; **it has never run**.
 - Linux, GitHub Actions, any hosted deployment.
